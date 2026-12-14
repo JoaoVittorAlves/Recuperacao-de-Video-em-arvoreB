@@ -3,6 +3,17 @@
 ## Compilar
 macOS: `brew install sdl2` · Ubuntu/Debian: `sudo apt install libsdl2-dev` · depois `make`
 
+Windows (MSYS2):
+1. Instale o MSYS2 (https://www.msys2.org ou `winget install MSYS2.MSYS2 --source winget`).
+2. Abra o terminal **MSYS2 UCRT64** e instale gcc 64 bits, SDL2 e make:
+   ```
+   pacman -S --needed mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-SDL2 make
+   ```
+3. Na pasta do projeto (ex.: `cd "/d/OneDrive/Documentos/.../Recuperacao-de-Video-em-arvoreB"`), rode `make`.
+4. Para rodar o player fora do terminal MSYS2, copie `C:\msys64\ucrt64\bin\SDL2.dll` para a pasta do executável.
+
+Sem SDL, `make recuperar` também compila com o MinGW antigo de 32 bits (o `bmais.c` usa `fseeko64`/`ftello64` para passar de 2 GB).
+
 ## Usar (com os arquivos do enunciado)
 ```
 # 6,0 pts: recria o vídeo (precisa de ~3,5 GB livres)
