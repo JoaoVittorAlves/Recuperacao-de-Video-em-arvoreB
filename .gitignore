@@ -1,0 +1,10 @@
+# executaveis
+*.exe
+recuperar
+player_bmais
+gerar_teste
+
+# dados (GBs) - nunca versionar
+*.dat
+*.yuv
+*.mp4

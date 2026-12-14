@@ -7,7 +7,15 @@
 #include <string.h>
 
 /* Posicionamento de 64 bits: o arquivo passa de 2 GB (no Windows, long tem 32 bits). */
-#ifdef _WIN32
+#if defined(__MINGW32__) && !defined(__MINGW64_VERSION_MAJOR)
+/* MinGW.org antigo (32 bits): nao tem _ftelli64. Usa fseeko64/ftello64,
+ * declarados aqui porque -std=c11 esconde os prototipos (off64_t == long long). */
+int fseeko64(FILE *, long long, int);
+long long ftello64(FILE *);
+#define FSEEK fseeko64
+#define FTELL ftello64
+#elif defined(_WIN32)
+/* MinGW-w64 (MSYS2) e MSVC. */
 #define FSEEK _fseeki64
 #define FTELL _ftelli64
 #else

@@ -12,12 +12,26 @@
  */
 #include <SDL2/SDL.h>
 
+#include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "bmais.h"
+
+/* No Windows o player e compilado como app de janela (-mwindows) e nao tem console:
+ * a mensagem vai para stderr e tambem para uma caixa de dialogo (funciona sem SDL_Init). */
+static void erro(const char *fmt, ...)
+{
+    char msg[512];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(msg, sizeof msg, fmt, ap);
+    va_end(ap);
+    fprintf(stderr, "%s\n", msg);
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Player B+", msg, NULL);
+}
 
 /* ------------------------- tabela de dispersao (cache de frames) ------------------------- */
 #define HASH_BUCKETS 31
@@ -64,11 +78,25 @@ static uint8_t *cache_despejar(Cache *c)
 static Entrada *cache_inserir(Cache *c, long frame, uint8_t *dados)
 {
     Entrada *e = malloc(sizeof *e);
+    if (!e)
+        return NULL;
     e->frame = frame; e->dados = dados; e->uso = ++c->relogio;
     unsigned h = hash_frame(frame);
     e->prox = c->balde[h]; c->balde[h] = e;
     c->quantidade++;
     return e;
+}
+
+static void cache_liberar(Cache *c)
+{
+    for (int b = 0; b < HASH_BUCKETS; b++)
+        while (c->balde[b]) {
+            Entrada *e = c->balde[b];
+            c->balde[b] = e->prox;
+            free(e->dados);
+            free(e);
+        }
+    c->quantidade = 0;
 }
 
 /* ------------------------------------ leitura via B+ ------------------------------------ */
@@ -148,24 +176,25 @@ static void aplicar_filtros(uint8_t *f, int w, int h, int flags, int brilho)
 int main(int argc, char **argv)
 {
     if (argc < 5 || argc > 6) {
-        fprintf(stderr, "Uso: %s <arvore.dat> <raiz.dat> <largura> <altura> [fps]\n", argv[0]);
+        erro("Uso: %s <arvore.dat> <raiz.dat> <largura> <altura> [fps]\n"
+             "Exemplo: %s C:/videoB/arquivo.dat C:/videoB/raizABM.dat 3840 2160 30", argv[0], argv[0]);
         return 1;
     }
     int width = atoi(argv[3]), height = atoi(argv[4]);
     double fps_base = argc == 6 ? atof(argv[5]) : 30.0;
     if (width <= 0 || height <= 0 || (width % 4) || (height % 2) || fps_base <= 0) {
-        fprintf(stderr, "Parametros invalidos (largura multipla de 4, altura par).\n");
+        erro("Parametros invalidos (largura multipla de 4, altura par).");
         return 1;
     }
 
     Video v;
     if (!bmais_abrir_leitura(&v.arvore, argv[1], argv[2])) {
-        fprintf(stderr, "Nao foi possivel abrir a arvore.\n");
+        erro("Nao foi possivel abrir a arvore:\n%s\n%s", argv[1], argv[2]);
         return 1;
     }
     static tItem ultimo;
     long chaves = contar_chaves(&v.arvore, &ultimo);
-    if (chaves == 0) { fprintf(stderr, "Arvore vazia.\n"); return 1; }
+    if (chaves == 0) { erro("Arvore vazia."); return 1; }
     tItem primeiro;
     bmais_buscar(&v.arvore, 0, &primeiro);
     v.chunk = (size_t)primeiro.tamanhoDados;
@@ -175,24 +204,25 @@ int main(int argc, char **argv)
     printf("Chaves: %ld | chunk: %zu B | bytes: %llu | frame: %zu B | frames: %ld (%.1f s a %.0f fps)\n",
            chaves, v.chunk, (unsigned long long)total_bytes, v.frame_size, v.frames,
            v.frames / fps_base, fps_base);
-    if (v.frames == 0) { fprintf(stderr, "Menos de um frame completo.\n"); return 1; }
+    fflush(stdout);
+    if (v.frames == 0) { erro("Menos de um frame completo (%llu bytes).", (unsigned long long)total_bytes); return 1; }
 
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER) != 0) {
-        fprintf(stderr, "SDL_Init: %s\n", SDL_GetError()); return 1;
+        erro("SDL_Init: %s", SDL_GetError()); return 1;
     }
     SDL_Window *win = SDL_CreateWindow("Player B+", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
                                        width > 1280 ? 1280 : width,
                                        width > 1280 ? (int)((long)height * 1280 / width) : height,
                                        SDL_WINDOW_RESIZABLE);
-    SDL_Renderer *ren = win ? SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC) : NULL;
+    SDL_Renderer *ren = win ? SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED) : NULL;
     if (win && !ren) ren = SDL_CreateRenderer(win, -1, 0);
     SDL_Texture *tex = ren ? SDL_CreateTexture(ren, SDL_PIXELFORMAT_IYUV, SDL_TEXTUREACCESS_STREAMING, width, height) : NULL;
-    if (!tex) { fprintf(stderr, "SDL: %s\n", SDL_GetError()); return 1; }
+    if (!tex) { erro("SDL: %s", SDL_GetError()); return 1; }
     SDL_RenderSetLogicalSize(ren, width, height);
 
     Cache cache; memset(&cache, 0, sizeof cache);
     uint8_t *trabalho = malloc(v.frame_size);       /* copia com filtros aplicados */
-    if (!trabalho) { fprintf(stderr, "sem memoria\n"); return 1; }
+    if (!trabalho) { erro("Sem memoria para um frame (%zu bytes).", v.frame_size); return 1; }
 
     long atual = 0;
     int dir = 1, pausado = 0, loop = 1, filtros = 0, brilho = 0, rodando = 1, redesenhar = 1;
@@ -247,11 +277,13 @@ int main(int argc, char **argv)
             Entrada *en = cache_buscar(&cache, atual);
             if (!en) {
                 uint8_t *buf = cache.quantidade >= CACHE_FRAMES ? cache_despejar(&cache) : malloc(v.frame_size);
-                if (!buf || ler_frame(&v, atual, buf) != 0) {
-                    fprintf(stderr, "Erro lendo o frame %ld da arvore.\n", atual);
+                if (!buf) { erro("Sem memoria para o cache de frames."); break; }
+                if (ler_frame(&v, atual, buf) != 0) {
+                    erro("Erro lendo o frame %ld da arvore.", atual);
                     free(buf); break;
                 }
                 en = cache_inserir(&cache, atual, buf);
+                if (!en) { erro("Sem memoria para o cache de frames."); free(buf); break; }
             }
             const uint8_t *f = en->dados;
             if (filtros || brilho) {
@@ -282,6 +314,7 @@ int main(int argc, char **argv)
         }
     }
 
+    cache_liberar(&cache);
     free(trabalho);
     SDL_DestroyTexture(tex); SDL_DestroyRenderer(ren); SDL_DestroyWindow(win); SDL_Quit();
     bmais_fechar(&v.arvore);
