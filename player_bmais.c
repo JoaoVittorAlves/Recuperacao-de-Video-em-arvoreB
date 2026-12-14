@@ -226,6 +226,7 @@ int main(int argc, char **argv)
 
     long atual = 0;
     int dir = 1, pausado = 0, loop = 1, filtros = 0, brilho = 0, rodando = 1, redesenhar = 1;
+    int fim = 0;            /* parou no ultimo frame (ou no primeiro, em reverso) com loop desligado */
     double fps = fps_base;
     const double freq = (double)SDL_GetPerformanceFrequency();
     double proximo = SDL_GetPerformanceCounter() / freq;
@@ -238,13 +239,21 @@ int main(int argc, char **argv)
             else if (e.type == SDL_KEYDOWN) {
                 switch (e.key.keysym.sym) {
                 case SDLK_ESCAPE: case SDLK_q: rodando = 0; break;
-                case SDLK_SPACE: pausado = !pausado; break;
+                case SDLK_SPACE:
+                    if (pausado && fim) {   /* play depois do fim: recomeca, como um player comum */
+                        atual = dir > 0 ? 0 : v.frames - 1;
+                        redesenhar = 1;
+                    }
+                    pausado = !pausado; fim = 0; break;
                 case SDLK_r: dir = -dir; break;
-                case SDLK_l: loop = !loop; break;
-                case SDLK_RIGHT: pausado = 1; atual = (atual + 1) % v.frames; redesenhar = 1; break;
-                case SDLK_LEFT:  pausado = 1; atual = (atual + v.frames - 1) % v.frames; redesenhar = 1; break;
-                case SDLK_HOME: atual = 0; redesenhar = 1; break;
-                case SDLK_END:  atual = v.frames - 1; redesenhar = 1; break;
+                case SDLK_l:
+                    loop = !loop;
+                    if (loop && fim) { fim = 0; pausado = 0; }   /* religou o loop parado no fim: continua */
+                    break;
+                case SDLK_RIGHT: pausado = 1; fim = 0; atual = (atual + 1) % v.frames; redesenhar = 1; break;
+                case SDLK_LEFT:  pausado = 1; fim = 0; atual = (atual + v.frames - 1) % v.frames; redesenhar = 1; break;
+                case SDLK_HOME: atual = 0; fim = 0; redesenhar = 1; break;
+                case SDLK_END:  atual = v.frames - 1; fim = 0; redesenhar = 1; break;
                 case SDLK_UP:   if (fps < 480) fps *= 2; break;
                 case SDLK_DOWN: if (fps > 1)   fps /= 2; break;
                 case SDLK_0:    fps = fps_base; break;
@@ -264,7 +273,7 @@ int main(int argc, char **argv)
         if (avancar) {
             long n = atual + dir;
             if (n >= v.frames || n < 0) {
-                if (loop) n = (n < 0) ? v.frames - 1 : 0; else { pausado = 1; n = atual; avancar = 0; }
+                if (loop) n = (n < 0) ? v.frames - 1 : 0; else { pausado = 1; fim = 1; n = atual; avancar = 0; }
             }
             atual = n;
             proximo += 1.0 / fps;
@@ -304,8 +313,10 @@ int main(int argc, char **argv)
         if (agora - ult_titulo > 0.25) {
             ult_titulo = agora;
             char t[256];
-            snprintf(t, sizeof t, "Frame %ld/%ld | %.1f fps %s%s | %s%s%s br%+d | cache %llu/%llu | %.0f ms/frame",
-                     atual + 1, v.frames, fps, dir > 0 ? ">" : "< (reverso)", pausado ? " [pausa]" : "",
+            snprintf(t, sizeof t, "Frame %ld/%ld | %.1f fps %s%s | %s | %s%s%s br%+d | cache %llu/%llu | %.0f ms/frame",
+                     atual + 1, v.frames, fps, dir > 0 ? ">" : "< (reverso)",
+                     fim ? " [fim - ESPACO recomeca]" : pausado ? " [pausa]" : "",
+                     loop ? "loop" : "sem loop",
                      filtros & F_CINZA ? "cinza " : "", filtros & F_NEGATIVO ? "neg " : "",
                      filtros & F_ESPELHO ? "espelho" : "", brilho,
                      (unsigned long long)cache.acertos, (unsigned long long)(cache.acertos + cache.falhas),
