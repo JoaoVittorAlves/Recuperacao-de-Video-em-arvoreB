@@ -33,14 +33,14 @@ static void erro(const char *fmt, ...)
     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Player B+", msg, NULL);
 }
 
-/* ------------------------- tabela de dispersao (cache de frames) ------------------------- */
+// tabela de dispersao (cache de frames)
 #define HASH_BUCKETS 31
-#define CACHE_FRAMES 12            /* 12 x ~11,9 MiB ~ 142 MiB */
+#define CACHE_FRAMES 12            // 12 x ~11,9 MiB ~ 142 MiB
 
 typedef struct Entrada {
     long frame;
     uint8_t *dados;
-    uint64_t uso;                  /* para LRU */
+    uint64_t uso;                  // para LRU
     struct Entrada *prox;
 } Entrada;
 
@@ -61,7 +61,7 @@ static Entrada *cache_buscar(Cache *c, long frame)
     return NULL;
 }
 
-/* Remove a entrada menos recentemente usada e devolve seu buffer para reuso. */
+// Remove a entrada menos recentemente usada e devolve seu buffer para reuso. 
 static uint8_t *cache_despejar(Cache *c)
 {
     Entrada *vit = NULL, **vit_ptr = NULL;
@@ -99,15 +99,15 @@ static void cache_liberar(Cache *c)
     c->quantidade = 0;
 }
 
-/* ------------------------------------ leitura via B+ ------------------------------------ */
+//  leitura via B+
 typedef struct {
     BMais arvore;
-    size_t chunk;          /* bytes por chave (tamanhoDados da chave 0) */
+    size_t chunk;          // bytes por chave (tamanhoDados da chave 0)
     size_t frame_size;
-    long   frames;         /* total de frames no arquivo */
+    long   frames;         // total de frames no arquivo 
 } Video;
 
-/* Le um frame completo chamando bmais_buscar para cada chave que o compoe. */
+// Le um frame completo chamando bmais_buscar para cada chave que o compoe.
 static int ler_frame(Video *v, long frame, uint8_t *dest)
 {
     static tItem item;
@@ -127,7 +127,7 @@ static int ler_frame(Video *v, long frame, uint8_t *dest)
     return 0;
 }
 
-/* Descobre quantas chaves existem (chaves sao 0..N-1 sem buracos): busca exponencial + binaria. */
+// Descobre quantas chaves existem (chaves sao 0..N-1 sem buracos): busca exponencial + binaria. 
 static long contar_chaves(BMais *a, tItem *ultimo)
 {
     if (!bmais_buscar(a, 0, ultimo)) return 0;
@@ -141,7 +141,7 @@ static long contar_chaves(BMais *a, tItem *ultimo)
     return lo + 1;
 }
 
-/* ---------------------------------------- filtros ---------------------------------------- */
+// filtros 
 enum { F_CINZA = 1, F_NEGATIVO = 2, F_ESPELHO = 4 };
 
 static void aplicar_filtros(uint8_t *f, int w, int h, int flags, int brilho)
@@ -155,7 +155,7 @@ static void aplicar_filtros(uint8_t *f, int w, int h, int flags, int brilho)
             Y[i] = (uint8_t)(x < 0 ? 0 : x > 255 ? 255 : x);
         }
     if (flags & F_NEGATIVO)
-        for (size_t i = 0; i < ys; i++) Y[i] = 255 - Y[i];       /* U/V mantidos: inverte a luminancia */
+        for (size_t i = 0; i < ys; i++) Y[i] = 255 - Y[i];       // U/V mantidos: inverte a luminancia 
     if (flags & F_CINZA) { memset(U, 128, us); memset(V, 128, us); }
     if (flags & F_ESPELHO) {
         for (int y = 0; y < h; y++) {
@@ -172,7 +172,7 @@ static void aplicar_filtros(uint8_t *f, int w, int h, int flags, int brilho)
     }
 }
 
-/* ------------------------------------------ main ------------------------------------------ */
+//  main
 int main(int argc, char **argv)
 {
     if (argc < 5 || argc > 6) {
@@ -221,12 +221,12 @@ int main(int argc, char **argv)
     SDL_RenderSetLogicalSize(ren, width, height);
 
     Cache cache; memset(&cache, 0, sizeof cache);
-    uint8_t *trabalho = malloc(v.frame_size);       /* copia com filtros aplicados */
+    uint8_t *trabalho = malloc(v.frame_size);       // copia com filtros aplicados 
     if (!trabalho) { erro("Sem memoria para um frame (%zu bytes).", v.frame_size); return 1; }
 
     long atual = 0;
     int dir = 1, pausado = 0, loop = 1, filtros = 0, brilho = 0, rodando = 1, redesenhar = 1;
-    int fim = 0;            /* parou no ultimo frame (ou no primeiro, em reverso) com loop desligado */
+    int fim = 0;            // parou no ultimo frame (ou no primeiro, em reverso) com loop desligado 
     double fps = fps_base;
     const double freq = (double)SDL_GetPerformanceFrequency();
     double proximo = SDL_GetPerformanceCounter() / freq;
@@ -240,7 +240,7 @@ int main(int argc, char **argv)
                 switch (e.key.keysym.sym) {
                 case SDLK_ESCAPE: case SDLK_q: rodando = 0; break;
                 case SDLK_SPACE:
-                    if (pausado && fim) {   /* play depois do fim: recomeca, como um player comum */
+                    if (pausado && fim) {   // play depois do fim: recomeca, como um player comum 
                         atual = dir > 0 ? 0 : v.frames - 1;
                         redesenhar = 1;
                     }
@@ -248,7 +248,7 @@ int main(int argc, char **argv)
                 case SDLK_r: dir = -dir; break;
                 case SDLK_l:
                     loop = !loop;
-                    if (loop && fim) { fim = 0; pausado = 0; }   /* religou o loop parado no fim: continua */
+                    if (loop && fim) { fim = 0; pausado = 0; }   // religou o loop parado no fim: continua 
                     break;
                 case SDLK_RIGHT: pausado = 1; fim = 0; atual = (atual + 1) % v.frames; redesenhar = 1; break;
                 case SDLK_LEFT:  pausado = 1; fim = 0; atual = (atual + v.frames - 1) % v.frames; redesenhar = 1; break;
@@ -277,7 +277,7 @@ int main(int argc, char **argv)
             }
             atual = n;
             proximo += 1.0 / fps;
-            if (proximo < agora - 0.25) proximo = agora;     /* nao acumula atraso */
+            if (proximo < agora - 0.25) proximo = agora;      //nao acumula atraso 
         }
 
         if (avancar || redesenhar) {

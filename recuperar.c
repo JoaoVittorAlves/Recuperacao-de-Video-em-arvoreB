@@ -1,4 +1,4 @@
-/* Recuperacao do arquivo (6,0 pontos).
+/* Recuperacao do arquivo.
  * Percorre as chaves 0,1,2,... com bmais_buscar e grava os bytes no arquivo de saida.
  * Uso: recuperar arquivo.dat raizABM.dat saida.yuv */
 #include "bmais.h"
